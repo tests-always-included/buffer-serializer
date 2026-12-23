@@ -44,7 +44,6 @@ What Is Supported
 Some things need care:
 
 * `undefined`, functions and symbols throw an error, even when they are inside an object or array.
-* A `Map` or `Set` with more than 1,000 `BigInt` keys that have the same lowest 64 bits can be written but not read. This protects against data that is made to be slow.
 * Every other object is saved as a plain object with its own enumerable properties. A `WeakMap` or a `Promise` turns into `{}`, unless you register a handler.
 * An object that is referenced twice is written twice.
 * Things nested more than 1,000 levels deep throw a `RangeError`. So do circular references. The limit [can be changed](#new-bufferserializeroptions).
@@ -57,6 +56,7 @@ Untrusted Data
 
 * Limit the size of the buffer. Results use several times more memory than the data.
 * Check the result. The data may have any shape, use any property name (`__proto__` becomes a normal property) and hold a slow `RegExp` or an array with a huge `length`.
+* Limit the size more strictly if a `Map` or `Set` may have numbers or `BigInt` values as keys. Someone can choose them so that Node.js needs seconds for a few hundred kilobytes. This is also true for `new Set(JSON.parse(text))`.
 * Keep the limit for nesting. With a much higher one, the data can use up the call stack, which also throws a `RangeError`.
 
 
