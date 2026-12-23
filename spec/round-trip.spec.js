@@ -334,6 +334,16 @@ describe("hostile data", () => {
             assert.throws(() => fromHex(data));
         });
     });
+    it("throws for many BigInt keys that are made to be slow", () => {
+        const similar = Array.from({ length: 1001 }, (_, i) => BigInt(i) << 64n);
+        const different = Array.from({ length: 5000 }, (_, i) => -((BigInt(i) << 64n) + BigInt(i)));
+
+        assert.throws(() => roundTrip(new Set(similar)), /Too many similar BigInt keys/);
+        assert.throws(() => roundTrip(new Map(similar.map((key) => [key, 1]))), /Too many similar BigInt keys/);
+        assert.equal(roundTrip(new Set(similar.slice(1))).size, 1000);
+        assert.deepEqual(roundTrip(similar), similar);
+        assert.equal(roundTrip(new Set(different)).size, 5000);
+    });
     it("throws instead of crashing when nested deeply", () => {
         assert.throws(() => serializer.fromBuffer(Buffer.concat([Buffer.alloc(1), Buffer.alloc(1e6, "a")])), RangeError);
     });

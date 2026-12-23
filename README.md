@@ -44,6 +44,7 @@ What Is Supported
 Some things need care:
 
 * `undefined`, functions and symbols throw an error, even when they are inside an object or array.
+* A `Map` or `Set` with more than 1,000 `BigInt` keys that have the same lowest 64 bits can be written but not read. This protects against data that is made to be slow.
 * Every other object is saved as a plain object with its own enumerable properties. A `WeakMap` or a `Promise` turns into `{}`, unless you register a handler.
 * An object that is referenced twice is written twice.
 * Things nested more than 1,000 levels deep throw a `RangeError`. So do circular references. The limit [can be changed](#new-bufferserializeroptions).
