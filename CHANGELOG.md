@@ -1,6 +1,27 @@
 Changelog
 =========
 
+2026-12-23 - 1.3.0
+------------------
+
+Everything written by earlier versions can still be read, and values that earlier versions handled correctly are written as the same bytes. Text beyond Latin-1 and dates outside 1970-2106 use new type codes (`U`, `r`, `e`). Earlier versions throw an error for those, so update every reader before writing with this version.
+
+* Security: a `__proto__` property in the data no longer sets the prototype of the result. It becomes a normal property.
+* Security: strings, Buffers and custom object names that claim to be longer than the data now throw an error instead of returning less data. `bufferReader.string()` and `bufferReader.buffer()` do the same in custom handlers.
+* Property names in the data must be strings or numbers.
+* Fixed text with characters above `0xFF`, which was silently damaged. This includes property names and `RegExp` patterns.
+* Fixed dates before 1970 and after 2106, which threw an error, and invalid dates, which became 1970.
+* Fixed `RegExp` flags `s`, `u`, `y`, `d` and `v`, negative zero, empty slots at the end of arrays, and property names that look like numbers beyond 2^53. All of these were lost or changed.
+* `register()` throws when the name could not be read back later.
+* Removed the development files from the npm package.
+
+
+2023-02-27 - 1.2.0
+------------------
+
+* Replaced `new Buffer()` with `Buffer.from()` and `Buffer.alloc()`.
+
+
 2016-12-13 - 1.1.0
 ------------------
 

@@ -1,11 +1,19 @@
 {
     "name": "buffer-serializer",
-    "version": "1.2.0",
-    "description": "Convert JavaScript objects into Buffers and vice-versa.  Serializes objects using a compact storage mechanism.  Expandable to handle your own objects.",
+    "version": "1.3.0",
+    "description": "Convert JavaScript values into compact Buffers and back again, with support for your own classes.",
+    "files": [
+        "lib",
+        "CHANGELOG.md"
+    ],
+    "engines": {
+        "node": ">=16"
+    },
     "main": "lib/index.js",
     "scripts": {
-        "watch": "jasmine-node --autotest lib spec",
-        "test": "jasmine-node lib spec"
+        "test": "node --test \"spec/*.spec.js\"",
+        "coverage": "node --test --experimental-test-coverage \"spec/*.spec.js\"",
+        "watch": "node --test --watch \"spec/*.spec.js\""
     },
     "repository": {
         "type": "git",
@@ -29,8 +37,5 @@
     "bugs": {
         "url": "https://github.com/tests-always-included/buffer-serializer/issues"
     },
-    "homepage": "https://github.com/tests-always-included/buffer-serializer#readme",
-    "devDependencies": {
-        "jasmine-node": "^1.16.0"
-    }
+    "homepage": "https://github.com/tests-always-included/buffer-serializer#readme"
 }

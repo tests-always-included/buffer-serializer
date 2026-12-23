@@ -1,229 +1,170 @@
 Buffer Serializer
 =================
 
-Convert nearly anything into a buffer, and then convert it back into the original object.
-
-Does not handle values that are or contain the following:
-
-* `Function`: It is impossible to recreate the scope properly for the function.
-* `Symbol`: Because one can not get a name for a symbol that's the same between two runs of the code, this can not be supported.
-* `undefined`: If it is undefined, it is assumed you do not want to write this value to the buffer.
-
-You may implement your own serialization routines to override this behavior if you require a `Symbol` or `Function` to be encoded in the buffer.
-
-This is presented as an alternative to [js-binary](https://github.com/sitegui/js-binary).  That one requires a schema where as this one acts more like JSON.
+Convert JavaScript values into a compact `Buffer` and back again. It works like JSON, without a schema, and also handles dates, regular expressions, Buffers, sparse arrays and your own classes.
 
 [![npm version][npm-badge]][npm-link]
-[![Build Status][travis-badge]][travis-link]
-[![Dependencies][dependencies-badge]][dependencies-link]
-[![Dev Dependencies][devdependencies-badge]][devdependencies-link]
+[![Test][test-badge]][test-link]
 
 
 Usage
 -----
 
-First, include `buffer-serializer` in your list of dependencies in your `package.json` file.  You can do this with one command.
+    npm install buffer-serializer
 
-    npm install --save buffer-serializer
+```js
+const BufferSerializer = require("buffer-serializer");
+const serializer = new BufferSerializer();
 
-Next, you write some code.
+const buffer = serializer.toBuffer({
+    key: "value",
+    number: 123.456,
+    date: new Date(),
+    buffer: Buffer.from("abc")
+});
 
-    var aBuffer, BufferSerializer, myThing, result, serializer;
+console.log(buffer.toString("hex"));
+console.log(serializer.fromBuffer(buffer));
+```
 
-    BufferSerializer = require("buffer-serializer");
-    serializer = new BufferSerializer();
-
-    myThing = {
-        key: "value",
-        number: 123.456,
-        date: new Date(),
-        buffer: new Buffer(10)
-    }
-
-    console.log("before serialization", myThing);
-    aBuffer = serializer.toBuffer(myThing);
-    console.log("serialized", aBuffer.toString("hex"));
-    result = serializer.fromBuffer(aBuffer);
-    console.log("buffer bytes consumed", result.bufferBytes);
-    console.log("after serialization", result.data);
+There are no dependencies. It is tested on the supported versions of Node.js and works with version 16 and newer.
 
 
-Learning about Other Objects
-----------------------------
+What Is Supported
+-----------------
 
-You can teach the serializer about other object types as well.  To do that you need to register custom handlers to convert the data into a buffer and a second function that converts the buffer back into your object.  Here's an example for a Date object.
+* `null`, booleans, numbers (including `-0`, `NaN` and infinity), strings
+* Arrays, including sparse arrays and arrays with extra properties
+* Plain objects
+* `Buffer`, `Date` and `RegExp` (without `lastIndex`)
+* Objects with a [custom handler](#custom-objects)
 
-    // This example is NOT used inside the serializer.
-    // This code is provided only for illustrative purposes.
-    serializer.register("Date", function checkFn(value) {
-        return value instanceof Date;
-    }, function toBufferFn(value, bufferWriter) {
-        // Convert to just a Unix timestamp and call the serializer to
-        // change this number into a Buffer.  You can, if you wish,
-        // return a Buffer object yourself or an array of Buffer
-        // objects.
-        serializer.toBufferInternal(value.getTime(), bufferWriter);
-    }, function fromBufferFn(bufferReader) {
-        var date, time;
+Some things need care:
 
-        // The Buffer stores a number.  Convert it into a usable number.
-        // Then create a new Date object and set it to the Unix timestamp
-        // returned by `serializer.fromBuffer()`.
-        time = serializer.fromBufferInternal(bufferReader);
-        date = new Date();
-        date.setTime(time);
-
-        return date;
-    });
+* `undefined`, functions, symbols and BigInts throw an error, even when they are inside an object or array.
+* Every other object is saved as a plain object with its own enumerable properties. A `Map` or `Set` turns into `{}` and a typed array turns into an object with numbered properties, unless you register a handler.
+* An object that is referenced twice is written twice. Circular references throw a `RangeError`.
 
 
-Structure of Buffer
--------------------
+Untrusted Data
+--------------
 
-The returned buffer has a structure like this:
+`fromBuffer()` throws an error when the data is truncated or malformed. The data can only create the types listed above and objects from the handlers you registered. Before you accept data from others, keep in mind:
 
-    Version Record
-
-* Version: 0x00 (there is only one version of this data to date)
-* Record: TypeCode TypePayload
-
-Each data type is encoded differently.  Here's a rundown of the types:
-
-* array (dense): "a" "[" value ... "]"
-    * Indices start at 0 and continue without interruption to the last index.
-    * No other properties are on the object.  * value: serialized form of the value
-* array (sparse or additional properties): "a" "{" property value ... "}"
-    * property: serialized form of the array index or property
-    * value: serialized form of the value
-* double: "d" DoubleBE
-    * DoubleBE: 8 bytes representing the number
-* false: "f"
-* negative integer (8-bit): "-" UInt8
-    * Only used if Math.abs(number) >= 0 and < 2^6 (256)
-    * UInt8: 1 byte representing Math.abs(number)
-* negative integer (16-bit): "i" UInt32BE
-    * Only used if Math.abs(number) >= 0 and < 2^16 (65,536)
-    * UInt16BE: 2 bytes representing Math.abs(number)
-* negative integer (32-bit): "I" Int32BE
-    * Only used if Math.abs(number) >= 0 and < 2^32 (4,294,967,296)
-    * UInt32BE: 4 bytes representing Math.abs(number)
-* null: "n"
-* object: "o" "{" property value ... "}"
-    * property: serialized form of the array index or property
-    * value: serialized form of the value
-* positive integer (8-bit): "+" UInt8
-    * Only used if the number >= 0 and < 2^6 (256)
-    * UInt8: 1 byte representing the number
-* positive integer (16-bit): "p" UInt16BE
-    * Only used if the number >= 0 and < 2^16 (65,536)
-    * UInt16BE: 2 bytes representing the number
-* positive integer (32-bit): "P" UInt32BE
-    * Only used if the number >= 0 and < 2^32 (4,294,967,296)
-    * UInt32BE: 4 bytes representing the number
-* string: "s" size StringValue
-    * size: size of string (see below)
-    * StringValue: a buffer representing the value of the string
-* true: "t"
-
-There's built in support for these objects:
-
-* Buffer: "B" size BufferValue
-    * size: size of the buffer (see below)
-    * BufferValue: Contents of the Buffer
-* Date with milliseconds: "D" UInt32BE UInt16BE
-    * UInt32BE: Unix time from the Date object (seconds)
-    * UInt16BE: Unix time from the Date object (milliseconds)
-* RegExp: "R" size Pattern UInt8
-    * size: length of the pattern (see below)
-    * Pattern: The pattern string
-    * UInt8: flags bitmask
-        * 0x01: "g"
-        * 0x02: "i"
-        * 0x04: "m"
-* Date without milliseconds: "T" UInt32BE UInt16BE
-    * UInt32BE: Unix time from the Date object (seconds)
-
-Custom objects are encoded slightly differently.
-
-* Custom object: "z" size name data
-    * size: size of the name string (see below)
-    * name: Name under which this custom object was registered.
-    * data: The resulting buffer after the custom handler encoded it.
-
-Sizes are encoded in a way to try to conserve bytes.  This does mean that there's a limit on the size of the data that's being encoded, but the limit is currently 2^29 bytes (500mb).  The format allows for expansion at a later time.
-
-* 0-128 (0-0x7F): 0xxx xxxx
-    * Value is encoded as UInt8BE
-* 128-16,383 (0x80-0x3FFF): 10xx xxxx  xxxx xxxx
-    * Value + 0x8000 is encoded as UInt16BE
-* 16,384-536,870,911 (0x4000-0x1FFFFFFF): 110x xxxx  xxxx xxxx  xxxx xxxx  xxxx xxxx
-    * Value + 0xC0000000 is encoded as UInt32BE
+* Limit the size of the buffer. Results use several times more memory than the data.
+* Check the result. The data may have any shape, use any property name (`__proto__` becomes a normal property) and hold a slow `RegExp` or an array with a huge `length`.
+* Very deep nesting throws a `RangeError`.
 
 
-Full API
---------
+Custom Objects
+--------------
+
+Register a handler to teach the serializer about a class. Handlers are only used for objects that are not arrays, and they are checked before the built-in types.
+
+```js
+serializer.register(
+    // Name that is stored in the buffer. Shorter is smaller.
+    "Map",
+
+    // Return true if this handler should be used.
+    (value) => value instanceof Map,
+
+    // Write the object.
+    (value, bufferWriter) => {
+        serializer.toBufferInternal(Array.from(value), bufferWriter);
+    },
+
+    // Read exactly what was written and return the object.
+    (bufferReader) => new Map(serializer.fromBufferInternal(bufferReader))
+);
+
+const copy = serializer.fromBuffer(serializer.toBuffer(new Map([["a", 1]])));
+console.log(copy); // Map(1) { 'a' => 1 }
+```
 
 
-### `serializer = new BufferSerializer()`
+API
+---
 
-Create a new instance of the serializer.
+### `new BufferSerializer()`
 
+Creates a serializer. Each one has its own set of custom handlers.
+
+### `serializer.toBuffer(value)`
+
+Returns a `Buffer`. Throws an `Error` when the value can not be serialized.
+
+### `serializer.fromBuffer(buffer, [offset = 0])`
+
+Returns the value. Data after the end of the value is ignored. Throws an `Error` when the data is not valid or needs a handler that is not registered.
+
+A `Buffer` in the result shares memory with the buffer you passed. Copy it with `Buffer.from()` if you change either one.
 
 ### `serializer.register(name, checkFn, toBufferFn, fromBufferFn)`
 
-The following objects are already supported by the library using more efficient functions.  Registering any of these will not use the native serializer for the objects.
+Adds a [custom handler](#custom-objects). The name is limited to characters up to `0xFF`.
 
-* `Buffer`
-* `Date`
+### `serializer.toBufferInternal(value, bufferWriter)`
 
-Will throw an `Error` when there are invalid parameters.
+Writes a value inside a custom handler.
 
+### `serializer.fromBufferInternal(bufferReader)`
 
-### `result = serializer.fromBuffer(buffer)`
+Reads a value inside a custom handler.
 
-Converts the `Buffer` that's passed in back into the original object.
+### `bufferWriter` and `bufferReader`
 
-The `result` object contains the following properties:
+For smaller results, handlers can write bytes directly. Both objects have these methods. The writer takes a value and the reader returns it.
 
-* `bufferBytes`: how many bytes in the buffer were used.
-* `data`: the deserialized value.
-
-When an object was registered with a custom handler when `toBuffer()` was called, but it is not registered with that same custom handler when `fromBuffer()` is invoked, this will throw an `Error`.
-
-
-### `result = serializer.fromBufferInternal(bufferReader)`
-
-Returns the deserialized version of the data.  Meant to be used by the library and registered object handlers.  This does not use the version number that's encoded in the record.  The buffer reader object is a helper to consume bytes and track the position inside the buffer.
+* `uint8`, `uint16`, `uint32`, `double`: fixed size numbers, big-endian.
+* `size`: a whole number from 0 to 2^29 - 2, stored in 1, 2 or 4 bytes.
+* `buffer`, `string`: raw bytes. The length is not stored, so write it first with `size`. The reader needs the length: `bufferReader.string(bufferReader.size())`. Strings are limited to characters up to `0xFF`; use `toBufferInternal()` for other text.
 
 
-### `buffer = serializer.toBuffer(anything)`
+Format
+------
 
-Converts `anything` into a `Buffer`.  May use registered helpers for objects.
+A buffer starts with the version, `0x00`, followed by one value. Each value is a type code (one ASCII character) and its data. Numbers are big-endian.
 
-If an object is found and is not registered, it will be converted into a plain object.  That means when converting back from a Buffer, the `fromBuffer()` method will not return it to the original state.
+| Code | Type | Data |
+|------|------|------|
+| `n` `t` `f` | `null`, `true`, `false` | |
+| `+` `p` `P` | Positive integer | 8, 16 or 32 bits |
+| `-` `i` `I` | Negative integer, `-0` | Absolute value in 8, 16 or 32 bits |
+| `d` | Any other number | 64-bit double |
+| `s` | String | size, one byte per character (Latin-1) |
+| `U` | String with other characters | size in bytes, UTF-16LE |
+| `a` | Array | values, `!` |
+| `A` | Array, sparse or with extra properties | (property, value) pairs, `!` |
+| `O` | Object | (property, value) pairs, `!` |
+| `B` | `Buffer` | size, bytes |
+| `T` | `Date` in whole seconds | 32 bits, Unix time |
+| `D` | `Date` with milliseconds | 32 bits, Unix time; 16 bits, milliseconds |
+| `e` | `Date` outside 1970-2106 or invalid | 64-bit double, milliseconds |
+| `R` | `RegExp` | size, pattern (Latin-1); 8 bits, flags |
+| `r` | `RegExp` with other characters | pattern as a string value; 8 bits, flags |
+| `Z` | Custom object | size, name (Latin-1); whatever the handler wrote |
 
-Throws an `Error` if a custom handler does not return a `Buffer`.
+Properties are values as well: a string or a number. The flags, starting with the lowest bit, are `g`, `i`, `m`, `s`, `u`, `y`, `d` and `v`.
 
+A size uses as few bytes as possible:
 
-### `arrayOrBuffer = serializer.toBufferInternal(anything, bufferWriter)`
+| Size | Bits |
+|------|------|
+| 0 - 126 | `0xxxxxxx` |
+| 127 - 16,382 | `10xxxxxx xxxxxxxx` |
+| 16,383 - 536,870,910 | `110xxxxx xxxxxxxx xxxxxxxx xxxxxxxx` |
 
-Returns an array of buffers or a single buffer.  Used internally and can be used for custom object handlers.  These buffers do not have the version number at the beginning of the record.
-
-The buffer writer object is available to help make writing to the buffer easier.
+Codes `U`, `r` and `e` were added in 1.3.0. Earlier versions throw an error when they read them.
 
 
 License
 -------
 
-This project is placed under an [MIT License][LICENSE].
+See [LICENSE.md](LICENSE.md): the MIT license with additional clauses about advertising and acknowledgment.
 
 
-[dependencies-badge]: https://img.shields.io/david/tests-always-included/buffer-serializer.svg
-[dependencies-link]: https://david-dm.org/tests-always-included/buffer-serializer
-[devdependencies-badge]: https://img.shields.io/david/dev/tests-always-included/buffer-serializer.svg
-[devdependencies-link]: https://david-dm.org/tests-always-included/buffer-serializer#info=devDependencies
-[LICENSE]: LICENSE.md
 [npm-badge]: https://img.shields.io/npm/v/buffer-serializer.svg
-[npm-link]: https://npmjs.org/package/buffer-serializer
-[travis-badge]: https://img.shields.io/travis/tests-always-included/buffer-serializer/master.svg
-[travis-link]: http://travis-ci.org/tests-always-included/buffer-serializer
+[npm-link]: https://www.npmjs.com/package/buffer-serializer
+[test-badge]: https://github.com/tests-always-included/buffer-serializer/actions/workflows/test.yml/badge.svg
+[test-link]: https://github.com/tests-always-included/buffer-serializer/actions/workflows/test.yml

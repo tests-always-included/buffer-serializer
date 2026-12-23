@@ -1,5 +1,8 @@
 "use strict";
 
+const assert = require("node:assert/strict");
+const { beforeEach, describe, it } = require("node:test");
+
 describe("BufferWriter", () => {
     var BufferWriter;
 
@@ -7,9 +10,9 @@ describe("BufferWriter", () => {
         BufferWriter = require("../lib/buffer-writer")();
     });
     it("makes an object", () => {
-        expect(() => {
+        assert.doesNotThrow(() => {
             new BufferWriter();
-        }).not.toThrow();
+        });
     });
     [
         "buffer",
@@ -25,7 +28,7 @@ describe("BufferWriter", () => {
             var bw;
 
             bw = new BufferWriter();
-            expect(bw[methodName]).toEqual(jasmine.any(Function));
+            assert.equal(typeof bw[methodName], "function");
         });
     });
     it("writes a buffer", () => {
@@ -35,8 +38,8 @@ describe("BufferWriter", () => {
         bw.buffer(Buffer.from("abc"));
         bw.buffer(Buffer.from("defghi"));
         buff = bw.toBuffer();
-        expect(buff).toEqual(jasmine.any(Buffer));
-        expect(buff.toString("binary")).toEqual("abcdefghi");
+        assert.ok(buff instanceof Buffer);
+        assert.deepEqual(buff.toString("binary"), "abcdefghi");
     });
     it("writes a double", () => {
         var buff, bw;
@@ -45,8 +48,8 @@ describe("BufferWriter", () => {
         bw.double(0.000030525028705596924);
         bw.double(156842099844.51764);
         buff = bw.toBuffer();
-        expect(buff).toEqual(jasmine.any(Buffer));
-        expect(buff.toString("hex").toUpperCase()).toEqual("3F000100000000004242424242424242");
+        assert.ok(buff instanceof Buffer);
+        assert.deepEqual(buff.toString("hex").toUpperCase(), "3F000100000000004242424242424242");
     });
     it("encodes sizes as different lengths", () => {
         var buff, bw;
@@ -56,24 +59,24 @@ describe("BufferWriter", () => {
         bw.size(128);  // Lowest number for the next size
         bw.size(16384);  // Lowest number for the next size
         buff = bw.toBuffer();
-        expect(buff).toEqual(jasmine.any(Buffer));
-        expect(buff.toString("hex").toUpperCase()).toEqual("018080C0004000");
+        assert.ok(buff instanceof Buffer);
+        assert.deepEqual(buff.toString("hex").toUpperCase(), "018080C0004000");
     });
     it("errors if the size is negative", () => {
         var bw;
 
         bw = new BufferWriter();
-        expect(() => {
+        assert.throws(() => {
             bw.size(-1);
-        }).toThrow();
+        });
     });
     it("errors if the size is too large", () => {
         var bw;
 
         bw = new BufferWriter();
-        expect(() => {
+        assert.throws(() => {
             bw.size(0x20000000);
-        }).toThrow();
+        });
     });
     it("writes strings", () => {
         var buff, bw;
@@ -82,8 +85,8 @@ describe("BufferWriter", () => {
         bw.string("abcd");
         bw.string("ef");
         buff = bw.toBuffer();
-        expect(buff).toEqual(jasmine.any(Buffer));
-        expect(buff.toString("binary")).toBe("abcdef");
+        assert.ok(buff instanceof Buffer);
+        assert.equal(buff.toString("binary"), "abcdef");
     });
     it("writes integers", () => {
         var buff, bw;
@@ -93,7 +96,7 @@ describe("BufferWriter", () => {
         bw.uint16(0x2345);
         bw.uint32(0x6789ABCD);
         buff = bw.toBuffer();
-        expect(buff).toEqual(jasmine.any(Buffer));
-        expect(buff.toString("hex").toUpperCase()).toBe("0123456789ABCD");
+        assert.ok(buff instanceof Buffer);
+        assert.equal(buff.toString("hex").toUpperCase(), "0123456789ABCD");
     });
 });

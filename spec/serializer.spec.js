@@ -1,5 +1,8 @@
 "use strict";
 
+const assert = require("node:assert/strict");
+const { beforeEach, describe, it } = require("node:test");
+
 describe("serializer", () => {
     var BufferReader, BufferWriter, serializer;
 
@@ -134,8 +137,8 @@ describe("serializer", () => {
             var buff;
 
             buff = serializer.toBuffer(scenario.raw);
-            expect(buff).toEqual(jasmine.any(Buffer));
-            expect(buff.toString("hex").toUpperCase()).toBe("00" + scenario.bufferHex);
+            assert.ok(buff instanceof Buffer);
+            assert.equal(buff.toString("hex").toUpperCase(), "00" + scenario.bufferHex);
         });
         it("serializes internally: " + scenario.name, () => {
             var buff, bw;
@@ -143,8 +146,8 @@ describe("serializer", () => {
             bw = new BufferWriter();
             serializer.toBufferInternal(scenario.raw, bw);
             buff = bw.toBuffer();
-            expect(buff).toEqual(jasmine.any(Buffer));
-            expect(buff.toString("hex").toUpperCase()).toBe(scenario.bufferHex);
+            assert.ok(buff instanceof Buffer);
+            assert.equal(buff.toString("hex").toUpperCase(), scenario.bufferHex);
         });
         it("deserializes: " + scenario.name, () => {
             var buff, result;
@@ -153,9 +156,9 @@ describe("serializer", () => {
             result = serializer.fromBuffer(buff);
 
             if (Buffer.isBuffer(scenario.raw)) {
-                expect(result.toString("hex")).toEqual(scenario.raw.toString("hex"));
+                assert.deepEqual(result.toString("hex"), scenario.raw.toString("hex"));
             } else {
-                expect(result).toEqual(scenario.raw);
+                assert.deepEqual(result, scenario.raw);
             }
         });
         it("deserializes internally: " + scenario.name, () => {
@@ -166,42 +169,42 @@ describe("serializer", () => {
             result = serializer.fromBufferInternal(br);
 
             if (Buffer.isBuffer(scenario.raw)) {
-                expect(result.toString("hex")).toEqual(scenario.raw.toString("hex"));
+                assert.deepEqual(result.toString("hex"), scenario.raw.toString("hex"));
             } else {
-                expect(result).toEqual(scenario.raw);
+                assert.deepEqual(result, scenario.raw);
             }
         });
     });
     describe("with bad input", () => {
         it("fails with non-zero version identifier", () => {
-            expect(() => {
+            assert.throws(() => {
                 serializer.fromBuffer(Buffer.from("0174", "hex"));
-            }).toThrow();
+            });
         });
         it("errors when encountering an invalid code", () => {
-            expect(() => {
+            assert.throws(() => {
                 serializer.fromBufferInternal(Buffer.from("00", "hex"));
-            }).toThrow();
+            });
         });
         it("errors when a helper is not found", () => {
-            expect(() => {
+            assert.throws(() => {
                 var buffReader;
 
                 // Looks for a helper named "x"
                 buffReader = new BufferReader(Buffer.from("5A0178", "hex"));
                 serializer.fromBufferInternal(buffReader);
-            }).toThrow();
+            });
         });
         it("fails with Symbols", () => {
-            expect(() => {
+            assert.throws(() => {
                 /*global Symbol*/
                 serializer.toBuffer(Symbol());
-            }).toThrow();
+            });
         });
         it("fails with undefined", () => {
-            expect(() => {
+            assert.throws(() => {
                 serializer.toBuffer(undefined);
-            }).toThrow();
+            });
         });
     });
     describe("custom objects", () => {
@@ -227,15 +230,15 @@ describe("serializer", () => {
 
             k = new Klass(2);
             buff = serializer.toBuffer(k);
-            expect(buff).toEqual(jasmine.any(Buffer));
-            expect(buff.toString("hex").toUpperCase()).toEqual("005A054B6C61737302");
+            assert.ok(buff instanceof Buffer);
+            assert.deepEqual(buff.toString("hex").toUpperCase(), "005A054B6C61737302");
         });
         it("deserializes a custom class", () => {
             var k;
 
             k = serializer.fromBuffer(Buffer.from("005A054B6C61737302", "hex"));
-            expect(k).toEqual(jasmine.any(Klass));
-            expect(k.getVal()).toEqual(2);
+            assert.ok(k instanceof Klass);
+            assert.deepEqual(k.getVal(), 2);
         });
     });
 });
