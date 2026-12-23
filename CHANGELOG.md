@@ -1,6 +1,16 @@
 Changelog
 =========
 
+2026-12-23 - 2.0.0
+------------------
+
+Everything written by earlier versions can still be read. The new types use new type codes (`M`, `S`, `j`, `J`, `V`). Earlier versions throw an error for those, so update every reader before writing with this version.
+
+* **Breaking:** things nested more than 1,000 levels deep throw a `RangeError`, both when writing and when reading. Change the limit with `new BufferSerializer({ maxDepth: 5000 })`.
+* **Breaking:** `Map`, `Set`, `ArrayBuffer`, `DataView` and typed arrays are preserved. Before, they turned into plain objects and most of them lost their contents. Custom handlers for these types still work and are used first.
+* Added support for `BigInt`, which threw an error.
+
+
 2026-12-23 - 1.3.0
 ------------------
 

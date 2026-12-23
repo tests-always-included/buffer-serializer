@@ -88,6 +88,25 @@ describe("round trip", () => {
         ["Unicode property names", { "\u20ac": 1 }],
         ["property names with huge numbers", { "99999999999999999999999": 1, "9007199254740993": 2 }],
         ["property names that look like numbers", { "01": 1, "1.5": 2, "-1": 3 }],
+        ["Map", new Map([["a", 1], [{ b: 2 }, new Map([[null, [true]]])], [NaN, -0]])],
+        ["Set", new Set([1, "1", [2], new Set()])],
+        ["empty Map and Set", [new Map(), new Set()]],
+        ["BigInt", [0n, 1n, -1n, 255n, 256n, -65536n, 2n ** 64n, -(2n ** 521n) + 1n]],
+        ["ArrayBuffer", new Uint8Array([1, 0, 255]).buffer],
+        ["empty ArrayBuffer", new ArrayBuffer(0)],
+        ["DataView", new DataView(new Uint8Array([1, 2, 3, 4]).buffer, 1, 2)],
+        ["Int8Array", new Int8Array([-128, 127])],
+        ["Uint8Array", new Uint8Array([0, 255])],
+        ["Uint8ClampedArray", new Uint8ClampedArray([0, 255])],
+        ["Int16Array", new Int16Array([-32768, 32767])],
+        ["Uint16Array", new Uint16Array([1, 65535])],
+        ["Int32Array", new Int32Array([-2147483648, 2147483647])],
+        ["Uint32Array", new Uint32Array([1, 4294967295])],
+        ["BigInt64Array", new BigInt64Array([-(2n ** 63n), 5n])],
+        ["BigUint64Array", new BigUint64Array([2n ** 64n - 1n])],
+        ["Float32Array", new Float32Array([1.5, -0, NaN, Infinity])],
+        ["Float64Array", new Float64Array([0.1, -0, NaN, -Infinity])],
+        ["part of a typed array", new Uint16Array([1, 2, 3, 4]).subarray(1, 3)],
         ["own __proto__ property", JSON.parse("{\"__proto__\":{\"a\":1},\"constructor\":2}")]
     ].forEach(([name, value]) => {
         it("preserves " + name, () => {
@@ -122,8 +141,58 @@ describe("round trip", () => {
         loop.loop = loop;
         assert.throws(() => serializer.toBuffer(loop), RangeError);
     });
-    it("throws for BigInt and functions", () => {
-        assert.throws(() => serializer.toBuffer(BigInt(1)), /Invalid type: bigint/);
+    it("encodes the types of 2.0.0", () => {
+        assert.equal(hex(new Map([["a", 1]])), "004D7301612B0121");
+        assert.equal(hex(new Set([true])), "00537421");
+        assert.equal(hex(0n), "006A0100");
+        assert.equal(hex(258n), "006A020102");
+        assert.equal(hex(-5n), "004A0105");
+        assert.equal(hex(new ArrayBuffer(2)), "005600020000");
+        assert.equal(hex(new DataView(new ArrayBuffer(1))), "0056010100");
+        assert.equal(hex(new Uint16Array([1, 0x0203])), "00560604" + "01000302");
+        assert.equal(hex(new Float64Array([1])), "00560D08" + "000000000000F03F");
+    });
+    it("reads a BigInt without bytes as zero", () => {
+        assert.equal(fromHex("006A00"), 0n);
+        assert.equal(fromHex("004A00"), 0n);
+    });
+    it("preserves Float16Array when it exists", { skip: typeof Float16Array === "undefined" }, () => {
+        const value = new Float16Array([1.5, -0, Infinity]);
+
+        assert.deepEqual(roundTrip(value), value);
+    });
+    it("does not share memory with typed arrays", () => {
+        const value = new Uint8Array([1, 2]);
+        const buffer = serializer.toBuffer({ odd: 1, value });
+
+        value[0] = 9;
+        const result = serializer.fromBuffer(buffer);
+
+        buffer.fill(0);
+        assert.deepEqual(result.value, new Uint8Array([1, 2]));
+        assert.equal(result.value.buffer.byteLength, 2);
+    });
+    it("reads subclasses of Map and typed arrays as the built-in class", () => {
+        assert.equal(roundTrip(new (class MyMap extends Map {})([[1, 2]])).constructor, Map);
+        assert.equal(roundTrip(new (class MyArray extends Uint8Array {})([1])).constructor, Uint8Array);
+    });
+    it("prefers custom handlers for Map", () => {
+        const custom = new BufferSerializer();
+
+        custom.register("M", (thing) => thing instanceof Map, (thing, bufferWriter) => {
+            custom.toBufferInternal(Array.from(thing), bufferWriter);
+        }, (bufferReader) => new Map(custom.fromBufferInternal(bufferReader)));
+
+        const buffer = custom.toBuffer(new Map([[1, 2]]));
+
+        assert.equal(buffer.toString("latin1", 1, 4), "Z\u0001M");
+        assert.deepEqual(custom.fromBuffer(buffer), new Map([[1, 2]]));
+    });
+    it("throws for undefined inside of Map and Set", () => {
+        assert.throws(() => serializer.toBuffer(new Map([[1, undefined]])), /Invalid type: undefined/);
+        assert.throws(() => serializer.toBuffer(new Set([undefined])), /Invalid type: undefined/);
+    });
+    it("throws for functions", () => {
         assert.throws(() => serializer.toBuffer(() => {}), /Invalid type: function/);
     });
     it("throws for undefined inside of arrays and objects", () => {
@@ -135,12 +204,100 @@ describe("round trip", () => {
     });
 });
 
+describe("nesting", () => {
+    // Every kind of thing that can hold others, with the bytes around it.
+    const kinds = [
+        ["arrays", (inner) => [inner], "a", "!"],
+        ["sparse arrays", (inner) => Object.assign([inner], { x: 1 }), "A+\0", "s\x01x+\x01!"],
+        ["objects", (inner) => ({ x: inner }), "Os\x01x", "!"],
+        ["maps", (inner) => new Map([[1, inner]]), "M+\x01", "!"],
+        ["sets", (inner) => new Set([inner]), "S", "!"]
+    ];
+
+    function nest(levels, wrap) {
+        let thing = new Date(1000);
+
+        for (let i = 0; i < levels; i += 1) {
+            thing = wrap(thing);
+        }
+
+        return thing;
+    }
+
+    function nestBytes(levels, before, after) {
+        return Buffer.from("\0" + before.repeat(levels) + "n" + after.repeat(levels), "latin1");
+    }
+
+    kinds.forEach(([name, wrap, before, after]) => {
+        it("allows 1000 levels of " + name, () => {
+            assert.ok(roundTrip(nest(1000, wrap)));
+            assert.ok(serializer.fromBuffer(nestBytes(1000, before, after)));
+        });
+        it("throws for 1001 levels of " + name, () => {
+            assert.throws(() => serializer.toBuffer(nest(1001, wrap)), {
+                message: "Nested more than 1000 levels deep",
+                name: "RangeError"
+            });
+            assert.throws(() => serializer.fromBuffer(nestBytes(1001, before, after)), /Nested more than 1000/);
+        });
+    });
+    it("has a limit that can be changed", () => {
+        const small = new BufferSerializer({ maxDepth: 2 });
+        const none = new BufferSerializer({ maxDepth: 0 });
+        const large = new BufferSerializer({ maxDepth: Infinity });
+        const deep = nest(1500, (inner) => [inner]);
+
+        assert.deepEqual(small.fromBuffer(small.toBuffer([[1], [2]])), [[1], [2]]);
+        assert.throws(() => small.toBuffer([[[]]]), /Nested more than 2 /);
+        assert.throws(() => small.fromBuffer(serializer.toBuffer([[[]]])), /Nested more than 2 /);
+        assert.equal(none.fromBuffer(none.toBuffer("a")), "a");
+        assert.throws(() => none.toBuffer([]), /Nested more than 0 /);
+        assert.ok(large.fromBuffer(large.toBuffer(deep)));
+    });
+    it("counts siblings once and starts again after an error", () => {
+        const small = new BufferSerializer({ maxDepth: 2 });
+        const wide = [[1], [2], [3], [4]];
+
+        assert.throws(() => small.toBuffer([[[]]]));
+        assert.deepEqual(small.fromBuffer(small.toBuffer(wide)), wide);
+    });
+    it("counts levels made by custom handlers", () => {
+        class Box {
+            constructor(inner) {
+                this.inner = inner;
+            }
+        }
+        const boxes = (maxDepth) => {
+            const result = new BufferSerializer({ maxDepth });
+
+            result.register("B", (thing) => thing instanceof Box, (thing, bufferWriter) => {
+                result.toBufferInternal(thing.inner, bufferWriter);
+            }, (bufferReader) => new Box(result.fromBufferInternal(bufferReader)));
+
+            return result;
+        };
+        const thing = new Box(new Box([]));
+
+        assert.deepEqual(boxes(3).fromBuffer(boxes(3).toBuffer(thing)), thing);
+        assert.throws(() => boxes(2).toBuffer(thing), /Nested more than 2 /);
+        assert.throws(() => boxes(2).fromBuffer(boxes(3).toBuffer(thing)), /Nested more than 2 /);
+    });
+    [-1, 1.5, NaN, "5", null].forEach((maxDepth) => {
+        it("rejects a limit of " + JSON.stringify(maxDepth), () => {
+            assert.throws(() => new BufferSerializer({ maxDepth }), /Invalid maxDepth/);
+        });
+    });
+});
+
 describe("hostile data", () => {
     it("throws for every truncated length", () => {
         const whole = serializer.toBuffer({
             array: [1, 300, 70000, -1, 1.5],
+            big: -300n,
+            binary: new Uint16Array([1, 2]),
             buffer: Buffer.from("abc"),
             date: new Date(1001),
+            map: new Map([[1, new Set([2])]]),
             old: new Date(-1),
             re: /abc/g,
             sparse: [, 1],
@@ -165,6 +322,11 @@ describe("hostile data", () => {
         ["an object as a property name", "004F4F212B0121"],
         ["an array that turns into __proto__ as a property name", "004F6173095F5F70726F746F5F5F214F2121"],
         ["an invalid array length", "004173066C656E6774682D0121"],
+        ["a Map with a key and no value", "004D2B0121"],
+        ["a BigInt longer than the data", "006A0501"],
+        ["an unknown binary type", "00560E00"],
+        ["a typed array longer than the data", "0056030500"],
+        ["a typed array with a partial element", "005606050102030405"],
         ["contradictory RegExp flags", "00520161" + "90"],
         ["an invalid RegExp", "0052012800"]
     ].forEach(([name, data]) => {

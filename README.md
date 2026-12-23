@@ -1,7 +1,7 @@
 Buffer Serializer
 =================
 
-Convert JavaScript values into a compact `Buffer` and back again. It works like JSON, without a schema, and also handles dates, regular expressions, Buffers, sparse arrays and your own classes.
+Convert JavaScript values into a compact `Buffer` and back again. It works like JSON, without a schema, and also handles dates, regular expressions, Buffers, typed arrays, `Map`, `Set`, `BigInt`, sparse arrays and your own classes.
 
 [![npm version][npm-badge]][npm-link]
 [![Test][test-badge]][test-link]
@@ -33,17 +33,20 @@ There are no dependencies. It is tested on the supported versions of Node.js and
 What Is Supported
 -----------------
 
-* `null`, booleans, numbers (including `-0`, `NaN` and infinity), strings
+* `null`, booleans, numbers (including `-0`, `NaN` and infinity), `BigInt`, strings
 * Arrays, including sparse arrays and arrays with extra properties
 * Plain objects
+* `Map` and `Set`
+* `ArrayBuffer`, `DataView` and typed arrays, such as `Uint8Array`
 * `Buffer`, `Date` and `RegExp` (without `lastIndex`)
 * Objects with a [custom handler](#custom-objects)
 
 Some things need care:
 
-* `undefined`, functions, symbols and BigInts throw an error, even when they are inside an object or array.
-* Every other object is saved as a plain object with its own enumerable properties. A `Map` or `Set` turns into `{}` and a typed array turns into an object with numbered properties, unless you register a handler.
-* An object that is referenced twice is written twice. Circular references throw a `RangeError`.
+* `undefined`, functions and symbols throw an error, even when they are inside an object or array.
+* Every other object is saved as a plain object with its own enumerable properties. A `WeakMap` or a `Promise` turns into `{}`, unless you register a handler.
+* An object that is referenced twice is written twice.
+* Things nested more than 1,000 levels deep throw a `RangeError`. So do circular references. The limit [can be changed](#new-bufferserializeroptions).
 
 
 Untrusted Data
@@ -53,7 +56,7 @@ Untrusted Data
 
 * Limit the size of the buffer. Results use several times more memory than the data.
 * Check the result. The data may have any shape, use any property name (`__proto__` becomes a normal property) and hold a slow `RegExp` or an array with a huge `length`.
-* Very deep nesting throws a `RangeError`.
+* Keep the limit for nesting. With a much higher one, the data can use up the call stack, which also throws a `RangeError`.
 
 
 Custom Objects
@@ -64,31 +67,33 @@ Register a handler to teach the serializer about a class. Handlers are only used
 ```js
 serializer.register(
     // Name that is stored in the buffer. Shorter is smaller.
-    "Map",
+    "URL",
 
     // Return true if this handler should be used.
-    (value) => value instanceof Map,
+    (value) => value instanceof URL,
 
     // Write the object.
     (value, bufferWriter) => {
-        serializer.toBufferInternal(Array.from(value), bufferWriter);
+        serializer.toBufferInternal(value.href, bufferWriter);
     },
 
     // Read exactly what was written and return the object.
-    (bufferReader) => new Map(serializer.fromBufferInternal(bufferReader))
+    (bufferReader) => new URL(serializer.fromBufferInternal(bufferReader))
 );
 
-const copy = serializer.fromBuffer(serializer.toBuffer(new Map([["a", 1]])));
-console.log(copy); // Map(1) { 'a' => 1 }
+const copy = serializer.fromBuffer(serializer.toBuffer(new URL("https://example.com/")));
+console.log(copy.host); // example.com
 ```
 
 
 API
 ---
 
-### `new BufferSerializer()`
+### `new BufferSerializer([options])`
 
 Creates a serializer. Each one has its own set of custom handlers.
+
+* `maxDepth`: how many arrays, objects, maps, sets and custom objects may be inside of each other, when writing and when reading. The default is 1000. Use `Infinity` for no limit.
 
 ### `serializer.toBuffer(value)`
 
@@ -141,11 +146,17 @@ A buffer starts with the version, `0x00`, followed by one value. Each value is a
 | `T` | `Date` in whole seconds | 32 bits, Unix time |
 | `D` | `Date` with milliseconds | 32 bits, Unix time; 16 bits, milliseconds |
 | `e` | `Date` outside 1970-2106 or invalid | 64-bit double, milliseconds |
+| `M` | `Map` | (key, value) pairs, `!` |
+| `S` | `Set` | values, `!` |
+| `j` `J` | Positive, negative `BigInt` | size, absolute value |
+| `V` | `ArrayBuffer`, `DataView` or typed array | 8 bits, kind; size in bytes, bytes |
 | `R` | `RegExp` | size, pattern (Latin-1); 8 bits, flags |
 | `r` | `RegExp` with other characters | pattern as a string value; 8 bits, flags |
 | `Z` | Custom object | size, name (Latin-1); whatever the handler wrote |
 
 Properties are values as well: a string or a number. The flags, starting with the lowest bit, are `g`, `i`, `m`, `s`, `u`, `y`, `d` and `v`.
+
+The bytes of a typed array are little-endian, unlike everything else. The kinds are, starting with 0: `ArrayBuffer`, `DataView`, `Int8Array`, `Uint8Array`, `Uint8ClampedArray`, `Int16Array`, `Uint16Array`, `Int32Array`, `Uint32Array`, `BigInt64Array`, `BigUint64Array`, `Float16Array`, `Float32Array` and `Float64Array`.
 
 A size uses as few bytes as possible:
 
@@ -155,7 +166,7 @@ A size uses as few bytes as possible:
 | 127 - 16,382 | `10xxxxxx xxxxxxxx` |
 | 16,383 - 536,870,910 | `110xxxxx xxxxxxxx xxxxxxxx xxxxxxxx` |
 
-Codes `U`, `r` and `e` were added in 1.3.0. Earlier versions throw an error when they read them.
+Codes `U`, `r` and `e` were added in 1.3.0, and `M`, `S`, `j`, `J` and `V` in 2.0.0. Earlier versions throw an error when they read them.
 
 
 License
