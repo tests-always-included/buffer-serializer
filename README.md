@@ -161,7 +161,7 @@ Codes `U`, `r` and `e` were added in 1.3.0. Earlier versions throw an error when
 License
 -------
 
-See [LICENSE.md](LICENSE.md): the MIT license with additional clauses about advertising and acknowledgment.
+[MIT](LICENSE.md)
 
 
 [npm-badge]: https://img.shields.io/npm/v/buffer-serializer.svg
