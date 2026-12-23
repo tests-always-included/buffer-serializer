@@ -207,6 +207,22 @@ describe("serializer", () => {
             });
         });
     });
+    describe("with a RegExp pattern that is not a string", () => {
+        [
+            // r, sparse array with only index 1000, flags
+            { hex: "0072417003E86E2100", name: "sparse array" },
+            { hex: "00724F2100", name: "object" },
+            { hex: "00722B0500", name: "number" },
+            { hex: "00726E00", name: "null" },
+            { hex: "0072727373016100", name: "RegExp" }
+        ].forEach((scenario) => {
+            it("rejects: " + scenario.name, () => {
+                assert.throws(() => {
+                    serializer.fromBuffer(Buffer.from(scenario.hex, "hex"));
+                }, /Invalid RegExp pattern/);
+            });
+        });
+    });
     describe("custom objects", () => {
         var Klass;
 
