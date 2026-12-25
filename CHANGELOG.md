@@ -1,6 +1,14 @@
 Changelog
 =========
 
+2026-12-24 - 2.1.0
+------------------
+
+* Added the `maxKeys` option, which limits how many keys one object, `Map`, `Set` or sparse array may have. It is off by default. Use it when you read data from others: `new BufferSerializer({ maxKeys: 1000 })`.
+* Security: an array with a large `length` no longer reserves memory for its empty slots. A few hundred bytes could crash Node.js. Data with more properties after the `length` of an array, which this library never writes, throws an error.
+* The README has better advice for untrusted data. It promised too much about memory.
+
+
 2026-12-23 - 2.0.0
 ------------------
 

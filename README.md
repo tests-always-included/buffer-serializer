@@ -54,9 +54,10 @@ Untrusted Data
 
 `fromBuffer()` throws an error when the data is truncated or malformed. The data can only create the types listed above and objects from the handlers you registered. Before you accept data from others, keep in mind:
 
-* Limit the size of the buffer. Results use several times more memory than the data.
+* Limit the size of the buffer, to less than you would for JSON. Results can use more than 3,000 times as much memory as the data, so 1 MB may be enough to crash Node.js.
 * Check the result. The data may have any shape, use any property name (`__proto__` becomes a normal property) and hold a slow `RegExp` or an array with a huge `length`.
-* Limit the size more strictly if a `Map` or `Set` may have numbers or `BigInt` values as keys. Someone can choose them so that Node.js needs seconds for a few hundred kilobytes. This is also true for `new Set(JSON.parse(text))`.
+* Creating a large `RegExp` is slow too, before you can check it: up to several minutes for a pattern of 1 MB. Only the size of the buffer limits this.
+* Limit the size more strictly if a `Map` or `Set` may have numbers or `BigInt` values as keys. Someone can choose them so that Node.js needs seconds for a few hundred kilobytes. This is also true for `new Set(JSON.parse(text))`. The [`maxKeys`](#new-bufferserializeroptions) option helps: use the largest number of keys that you expect in one object. The time still grows with the size of the buffer. Your own handlers must check the size of what they read before they make a `Map` or `Set` from it.
 * Keep the limit for nesting. With a much higher one, the data can use up the call stack, which also throws a `RangeError`.
 
 
@@ -95,6 +96,7 @@ API
 Creates a serializer. Each one has its own set of custom handlers.
 
 * `maxDepth`: how many arrays, objects, maps, sets and custom objects may be inside of each other, when writing and when reading. The default is 1000. Use `Infinity` for no limit.
+* `maxKeys`: how many keys one object, `Map` or `Set` may have, when writing and when reading. More throw a `RangeError`. There is no limit by default. It also limits arrays that have empty slots or extra properties: each item and property counts, and empty slots at the end count as one more. Other arrays are not limited. Each object is counted on its own, so also limit the size of the buffer.
 
 ### `serializer.toBuffer(value)`
 

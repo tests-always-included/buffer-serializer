@@ -289,7 +289,131 @@ describe("nesting", () => {
     });
 });
 
+describe("maxKeys", () => {
+    const limited = new BufferSerializer({ maxKeys: 3 });
+    const count = (length) => Array.from({ length }, (ignore, i) => i);
+    const kinds = {
+        // The empty slot at the end is saved as "length", which is one key.
+        "an array with an empty end": (n) => Object.assign([], count(n - 1), { length: n + 5 }),
+        "an array with an empty slot": (n) => [, ...count(n)],
+        "an array with properties": (n) => Object.assign(count(n - 1), { extra: true }),
+        "a Map": (n) => new Map(count(n).map((i) => [i, i])),
+        "an object": (n) => Object.fromEntries(count(n).map((i) => ["k" + i, i])),
+        "a Set": (n) => new Set(count(n))
+    };
+
+    Object.keys(kinds).forEach((name) => {
+        it("allows " + name + " with as many keys as the limit", () => {
+            const thing = kinds[name](3);
+
+            assert.deepEqual(limited.fromBuffer(limited.toBuffer(thing)), thing);
+        });
+        it("throws for " + name + " with one more", () => {
+            const thing = kinds[name](4);
+            const error = { message: "More than 3 keys", name: "RangeError" };
+
+            assert.throws(() => limited.toBuffer(thing), error);
+            assert.throws(() => limited.fromBuffer(serializer.toBuffer(thing)), error);
+        });
+    });
+    it("does not limit dense arrays", () => {
+        assert.deepEqual(limited.fromBuffer(limited.toBuffer(count(50))), count(50));
+    });
+    it("counts each object on its own", () => {
+        const thing = [kinds["a Map"](3), { a: kinds["a Set"](3), b: kinds["an object"](3) }, [[1, 2, 3, 4]]];
+
+        assert.deepEqual(limited.fromBuffer(limited.toBuffer(thing)), thing);
+    });
+    it("counts repeated keys in the data", () => {
+        // S, then the number 1 four times
+        assert.throws(() => limited.fromBuffer(Buffer.from("\0S+\x01+\x01+\x01+\x01!", "latin1")), /More than 3 keys/);
+        // O, then "a": null four times
+        assert.throws(() => limited.fromBuffer(Buffer.from("\0O" + "s\x01an".repeat(4) + "!", "latin1")), /More than 3 keys/);
+        // M, then 1: null four times
+        assert.throws(() => limited.fromBuffer(Buffer.from("\0M" + "+\x01n".repeat(4) + "!", "latin1")), /More than 3 keys/);
+        // A, then 1: null four times
+        assert.throws(() => limited.fromBuffer(Buffer.from("\0A" + "+\x01n".repeat(4) + "!", "latin1")), /More than 3 keys/);
+    });
+    it("stops before it reads the extra key", () => {
+        // "?" is not a valid type
+        assert.throws(() => limited.fromBuffer(Buffer.from("\0S+\x01+\x02+\x03?", "latin1")), /More than 3 keys/);
+        ["A", "M", "O"].forEach((type) => {
+            assert.throws(() => limited.fromBuffer(Buffer.from("\0" + type + "+\x01n".repeat(3) + "?", "latin1")), /More than 3 keys/);
+        });
+    });
+    it("counts empty slots that appear while writing", () => {
+        const growing = () => {
+            const thing = [, 1, 2];
+
+            return Object.defineProperty(thing, 2, {
+                enumerable: true,
+                get() {
+                    thing.length = 6;
+
+                    return 2;
+                }
+            });
+        };
+
+        assert.equal(serializer.fromBuffer(serializer.toBuffer(growing())).length, 6);
+        assert.equal(limited.fromBuffer(limited.toBuffer(growing())).length, 6);
+        assert.throws(() => new BufferSerializer({ maxKeys: 2 }).toBuffer(growing()), /More than 2 keys/);
+    });
+    it("can be zero", () => {
+        const none = new BufferSerializer({ maxKeys: 0 });
+
+        assert.deepEqual(none.fromBuffer(none.toBuffer([{}, new Map(), new Set(), [1]])), [{}, new Map(), new Set(), [1]]);
+        assert.throws(() => none.toBuffer({ a: 1 }), /More than 0 keys/);
+    });
+    it("is off by default", () => {
+        const thing = new Set(count(20000));
+
+        assert.equal(serializer.maxKeys, Infinity);
+        assert.equal(serializer.fromBuffer(serializer.toBuffer(thing)).size, 20000);
+    });
+    it("works together with maxDepth", () => {
+        const both = new BufferSerializer({ maxDepth: 1, maxKeys: 1 });
+
+        assert.throws(() => both.toBuffer({ a: {} }), /Nested more than 1 /);
+        assert.throws(() => both.toBuffer({ a: 1, b: 2 }), /More than 1 keys/);
+    });
+    [-1, 1.5, NaN, "5", null].forEach((maxKeys) => {
+        it("rejects a limit of " + JSON.stringify(maxKeys), () => {
+            assert.throws(() => new BufferSerializer({ maxKeys }), /Invalid maxKeys/);
+        });
+    });
+});
+
 describe("hostile data", () => {
+    it("does not reserve memory for empty slots", () => {
+        // 20 arrays of only a length, 2^25
+        const data = Buffer.from("\0a" + "As\x06lengthP\x02\0\0\0!".repeat(20) + "!", "latin1");
+        const before = process.memoryUsage().heapUsed;
+        const result = serializer.fromBuffer(data);
+
+        assert.ok(process.memoryUsage().heapUsed - before < 50e6);
+        assert.deepEqual(result.map((item) => item.length), Array(20).fill(2 ** 25));
+    });
+    it("throws when something follows the length of an array", () => {
+        assert.throws(() => serializer.fromBuffer(Buffer.from("\0As\x06length+\x05+\x01n!", "latin1")), /Invalid array/);
+        assert.throws(() => serializer.fromBuffer(Buffer.from("\0As\x06length+\x05s\x06length+\x06!", "latin1")), /Invalid array/);
+    });
+    it("allows any length property in objects", () => {
+        for (const value of [{ length: 5, a: 1 }, { length: "x", a: 1 }]) {
+            assert.deepEqual(serializer.fromBuffer(serializer.toBuffer(value)), value);
+        }
+    });
+    it("throws for a length that is not valid", () => {
+        assert.throws(() => serializer.fromBuffer(Buffer.from("\0As\x06length-\x05!", "latin1")), RangeError);
+    });
+    it("throws for a length that is not a number", () => {
+        // Converting this array to a number would make a string of 32 MB.
+        const array = "As\x06lengthP\x02\0\0\0!";
+
+        for (const value of [array, "n", "s\x015", "O!"]) {
+            assert.throws(() => serializer.fromBuffer(Buffer.from(`\0As\x06length${value}!`, "latin1")), /Invalid array/);
+        }
+    });
     it("throws for every truncated length", () => {
         const whole = serializer.toBuffer({
             array: [1, 300, 70000, -1, 1.5],
